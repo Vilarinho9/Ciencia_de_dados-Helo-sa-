@@ -1,0 +1,207 @@
+import pandas as pd
+import numpy as np
+import matplotlib.pyplot as plt
+import seaborn as sns
+import io
+import csv
+
+# ---------------------------
+# A. Estatística Descritiva e Exploração Inicial
+# ---------------------------
+
+def detect_sep(path, n_lines=5):
+    """Tenta detectar separador usando csv.Sniffer."""
+    with open(path, 'r', encoding='utf-8', errors='ignore') as f:
+        sample = ''.join([next(f) for _ in range(n_lines)])
+    try:
+        dialect = csv.Sniffer().sniff(sample, delimiters=[',',';','\t','|'])
+        return dialect.delimiter
+    except Exception:
+        return ','  # fallback
+
+
+CSV_PATH = 'board_games.csv'
+sep = detect_sep(CSV_PATH)
+print(f"Separator detected: '{sep}'")
+
+# 1. Carregar o arquivo
+df = pd.read_csv(CSV_PATH, sep=sep, encoding='utf-8', low_memory=False)
+
+# 2. Exibir 5 primeiras linhas
+print('\n===== 5 primeiras linhas =====')
+print(df.head(5))
+
+# 3. info()
+print('\n===== info() =====')
+print(df.info())
+
+# 4. describe() para colunas numéricas de interesse
+print('\n===== describe() (numérico) =====')
+print(df[['average_rating','playing_time']].describe())
+
+# 5. Comentários (responda aqui após rodar):
+# - Qual é a nota média de um jogo de tabuleiro neste dataset?
+#   -> Ao rodar: verifique df['average_rating'].mean() ou a saída de describe()
+# - Qual é o tempo de jogo médio e o desvio padrão?
+#   -> Ao rodar: verifique df['playing_time'].mean() e df['playing_time'].std()
+# - Existe alguma coluna com valores nulos que possa impactar as análises futuras?
+#   -> Ao rodar: verifique df.isnull().sum() para identificar colunas com valores ausentes.
+
+# ---------------------------
+# B. Tratamento de Dados Ausentes e Outliers
+# ---------------------------
+
+# 1. Quantidade de valores nulos em 'average_rating'
+n_null_avg = df['average_rating'].isnull().sum()
+print(f"\nNulos em 'average_rating': {n_null_avg}")
+
+# 2. Preencher nulos com mediana (se houver)
+if n_null_avg > 0:
+    median_avg = df['average_rating'].median()
+    # Justificativa: a mediana é menos sensível a outliers que a média, então é uma escolha
+    # robusta quando distribuição de ratings é enviesada ou contém valores extremos.
+    df['average_rating_filled'] = df['average_rating'].fillna(median_avg)
+    print(f"Preenchidos {n_null_avg} nulos com mediana = {median_avg}")
+else:
+    df['average_rating_filled'] = df['average_rating']
+    print("Nenhum nulo em 'average_rating' — coluna copiada para 'average_rating_filled'.")
+
+# 3. Boxplot para 'playing_time'
+plt.figure(figsize=(8,4))
+sns.boxplot(x=df['playing_time'])
+plt.title('Boxplot de playing_time')
+plt.xlabel('playing_time (minutos)')
+plt.tight_layout()
+plt.savefig('boxplot_playing_time.png')
+print("Boxplot salvo como 'boxplot_playing_time.png'.")
+
+# 4. Calcular IQR e contar outliers
+q1 = df['playing_time'].quantile(0.25)
+q3 = df['playing_time'].quantile(0.75)
+iqr = q3 - q1
+lower_bound = q1 - 1.5 * iqr
+upper_bound = q3 + 1.5 * iqr
+outliers_mask = (df['playing_time'] < lower_bound) | (df['playing_time'] > upper_bound)
+n_outliers = outliers_mask.sum()
+print(f"\nplaying_time Q1={q1}, Q3={q3}, IQR={iqr}")
+print(f"Lower bound={lower_bound}, Upper bound={upper_bound}")
+print(f"Número de outliers em 'playing_time' (IQR rule): {n_outliers}")
+
+# ---------------------------
+# C. Visualização e Transformação de Dados
+# ---------------------------
+
+# 1. Histograma de 'average_rating'
+plt.figure(figsize=(8,4))
+plt.hist(df['average_rating'].dropna(), bins=30)
+plt.title('Histograma de average_rating')
+plt.xlabel('average_rating')
+plt.ylabel('Contagem')
+plt.tight_layout()
+plt.savefig('hist_average_rating.png')
+print("Histograma de 'average_rating' salvo como 'hist_average_rating.png'.")
+
+# 2. Comentário sobre simetria
+# -> Examine o histograma gerado. Se a cauda está à direita (valores altos), é assimétrica positiva.
+#    Se a cauda está à esquerda, é assimétrica negativa. Se parece em forma de sino, é simétrica.
+
+# 3. Transformação logarítmica em 'playing_time'
+# Adicionamos 1 para evitar log(0)
+df['playing_time_log'] = np.log1p(df['playing_time'])
+
+# 4. Histograma após transformação
+plt.figure(figsize=(8,4))
+plt.hist(df['playing_time'].dropna(), bins=30)
+plt.title('Histograma original de playing_time')
+plt.xlabel('playing_time')
+plt.ylabel('Contagem')
+plt.tight_layout()
+plt.savefig('hist_playing_time_original.png')
+print("Histograma original de 'playing_time' salvo como 'hist_playing_time_original.png'.")
+
+plt.figure(figsize=(8,4))
+plt.hist(df['playing_time_log'].dropna(), bins=30)
+plt.title('Histograma log(1+playing_time)')
+plt.xlabel('log1p(playing_time)')
+plt.ylabel('Contagem')
+plt.tight_layout()
+plt.savefig('hist_playing_time_log.png')
+print("Histograma transformado de 'playing_time' salvo como 'hist_playing_time_log.png'.")
+
+# Comentário de comparação:
+# -> A transformação log normalmente reduz assimetria positiva e comprime valores extremos,
+#    tornando a distribuição mais próxima da simetria.
+
+# ---------------------------
+# D. Análise da Relação entre Variáveis
+# ---------------------------
+
+# 1. Scatter plot min_players x max_players
+plt.figure(figsize=(6,6))
+plt.scatter(df['min_players'], df['max_players'], alpha=0.3)
+plt.xlabel('min_players')
+plt.ylabel('max_players')
+plt.title('min_players vs max_players')
+plt.tight_layout()
+plt.savefig('scatter_min_max_players.png')
+print("Scatter salvo como 'scatter_min_max_players.png'.")
+
+# 2. Comentário visual:
+# -> Examine se os pontos seguem uma linha crescente (correlação positiva) ou estão espalhados.
+
+# 3. Matriz de correlação (colunas numéricas)
+numeric_df = df.select_dtypes(include=[np.number])
+corr = numeric_df.corr()
+print('\n===== Matriz de correlação (amostra) =====')
+print(corr)
+
+# 4. Heatmap
+plt.figure(figsize=(12,10))
+sns.heatmap(corr, annot=True, fmt='.2f', cmap='coolwarm', square=True)
+plt.title('Heatmap da matriz de correlação')
+plt.tight_layout()
+plt.savefig('heatmap_correlation.png')
+print("Heatmap salvo como 'heatmap_correlation.png'.")
+
+# 5. Comentários (responda após rodar):
+# - Qual par de colunas numéricas possui a maior correlação positiva?
+#   -> Ao rodar: verifique corr.unstack().sort_values(ascending=False) e ignore pares idênticos (1.0 na diagonal).
+# - Qual par possui a correlação mais próxima de zero?
+#   -> Ao rodar: verifique os pares com valor próximo de 0.
+
+# ---------------------------
+# E. Análise Temporal
+# ---------------------------
+
+# 1. Identificar coluna 'yearpublished'
+if 'yearpublished' not in df.columns:
+    # Tentar variações comuns
+    possible = [c for c in df.columns if 'year' in c.lower()]
+    print("Coluna 'yearpublished' não encontrada. Colunas com 'year' no nome:", possible)
+else:
+    print("Coluna 'yearpublished' encontrada.")
+
+# 2. Criar coluna 'Decada'
+# Primeiro, garantir valores inteiros
+df['yearpublished_clean'] = pd.to_numeric(df['yearpublished'], errors='coerce')
+# Remover NaN para criar década
+df['Decada'] = (df['yearpublished_clean'] // 10 * 10).dropna().astype('Int64')
+# Ex.: 1997 -> 1990
+
+# 3. Contagem por década
+decade_counts = df.groupby('Decada').size().sort_index()
+print('\n===== Contagem por Decada =====')
+print(decade_counts)
+
+# 4. Comentário (responda após rodar):
+# - Qual foi a década com o maior número de lançamentos e quantos jogos foram lançados nesse período?
+#   -> Veja decade_counts.idxmax() e decade_counts.max()
+
+# ---------------------------
+# Salvar um CSV com colunas novas para inspeção rápida
+# ---------------------------
+out_path = 'board_games_eda_output.csv'
+df.to_csv(out_path, index=False)
+print(f"\nArquivo com transformações salvo em: {out_path}")
+
+print("\nFIM. Se quiser, cole a saída (prints) aqui que eu interpreto os números e escrevo um relatório/respostas finais.")
